@@ -233,7 +233,10 @@ export const enforcePadPageAccess = async (req: any, res: any): Promise<boolean>
   if (!isEnabled()) return true;
   const rawPadId: string = req.params?.pad ?? (req.path?.match(/^\/p\/([^/]+)/) || [])[1] ?? '';
   if (!rawPadId) return true; // Let the core route produce its normal 404/handling.
-  const padId = await resolveRealPadId(decodeURIComponentSafe(rawPadId));
+  // Express already decodes route params; the regex fallback may still be
+  // percent-encoded, so decode only that path.
+  const padId = await resolveRealPadId(
+      req.params?.pad != null ? rawPadId : decodeURIComponentSafe(rawPadId));
   const credentials = credentialFromRequest(req, padId);
   const decision = pac.checkAccess(padId, credentials);
 
@@ -271,7 +274,7 @@ const handleAccessSubmission = async (req: any, res: any): Promise<void> => {
     return res.redirect(303, `${sanitizeProxyPath(req)}/p/${encodeURIComponent(req.params.pad)}`);
   }
   const rawPadId = req.params.pad;
-  const padId = await resolveRealPadId(decodeURIComponentSafe(rawPadId));
+  const padId = await resolveRealPadId(rawPadId);
   const credentials = credentialFromRequest(req, padId);
   const decision = pac.checkAccess(padId, credentials);
   const contentType: string = (req.headers?.['content-type'] || '').toLowerCase();

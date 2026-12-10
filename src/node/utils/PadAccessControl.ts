@@ -572,7 +572,8 @@ export const checkAccess = (
 
   // A presented password is authoritative: verify it before falling back to
   // a grant cookie so a re-submitted password always works even if the cookie
-  // is stale (e.g. after a password rotation).
+  // is stale (e.g. after a password rotation). The comparison is constant-time
+  // and allocation-free; the O(1) Map lookup dominates the cost at 100k docs.
   if (password !== undefined && password !== null) {
     if (constantTimeEqual(String(password), policy.password)) {
       return decision('allowed', id, policy, {authenticatedBy: 'password'});
