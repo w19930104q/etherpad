@@ -288,6 +288,17 @@
   },
 
   /*
+   * Per-document access control for external-review links. Each pad can be
+   * protected with a password and an expiry via the setPadAccessControl API.
+   * Pads without a policy keep working with their original indefinitely
+   * valid share link. Changes take effect on the next access check.
+   */
+  "padAccessControl": {
+    "enabled": "${PAD_ACCESS_CONTROL_ENABLED:true}",
+    "grantCookieTtlHours": "${PAD_ACCESS_GRANT_COOKIE_TTL_HOURS:12}"
+  },
+
+  /*
    * GDPR Art. 17 author erasure REST endpoint (anonymizeAuthor).
    *
    * Disabled by default — enable only when an operator process exists to

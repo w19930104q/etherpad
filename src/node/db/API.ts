@@ -37,6 +37,7 @@ const groupManager = require('./GroupManager');
 const authorManager = require('./AuthorManager');
 const sessionManager = require('./SessionManager');
 const padDeletionManager = require('./PadDeletionManager');
+const padAccessControl = require('../utils/PadAccessControl');
 const exportHtml = require('../utils/ExportHtml');
 const exportTxt = require('../utils/ExportTxt');
 const importHtml = require('../utils/ImportHtml');
@@ -584,6 +585,87 @@ exports.deletePad = async (padID: string, deletionToken?: string) => {
   }
   await pad.remove();
 };
+
+/**
+ * setPadAccessControl(padID, [password], [expiresAt], [expiresInMs], [ttlSeconds])
+ *
+ * Configures per-document access control for an external-review link.
+ *
+ * - `password` is the shared secret reviewers must present. Omitting it keeps
+ *   the existing password when updating an already-controlled pad; pass no
+ *   password for an expiry-only policy.
+ * - `expiresAt` is an epoch milliseconds timestamp (epoch seconds are accepted
+ *   too), a numeric string or an ISO date. `expiresInMs` / `ttlSeconds` set a
+ *   relative validity window. Omitting all expiry fields keeps the existing
+ *   expiry on update; an explicit empty `expiresAt` clears it.
+ *
+ * The new snapshot becomes visible to access checks synchronously (before the
+ * durable write completes), so changes take effect immediately. Returns the
+ * password-free status of the policy.
+ */
+exports.setPadAccessControl = async (
+    padID: string, password?: string, expiresAt?: number | string,
+    expiresInMs?: number | string, ttlSeconds?: number | string,
+) => {
+  const input: any = {};
+  if (password !== undefined && password !== null && String(password) !== '') {
+    input.password = String(password);
+  }
+  if (expiresAt !== undefined && expiresAt !== null) {
+    input.expiresAt = expiresAt === '' ? null : expiresAt;
+  }
+  if (expiresInMs !== undefined && expiresInMs !== null && String(expiresInMs) !== '') {
+    input.expiresInMs = expiresInMs;
+  }
+  if (ttlSeconds !== undefined && ttlSeconds !== null && String(ttlSeconds) !== '') {
+    input.ttlSeconds = ttlSeconds;
+  }
+  await padAccessControl.configurePolicy(padID, input);
+  return padAccessControl.getAccessStatus(padID);
+};
+
+/** Alias for setPadAccessControl with the password-first verb name. */
+exports.setPadPassword = exports.setPadAccessControl;
+
+/**
+ * getPadAccessControl(padID) returns the password-free access policy status:
+ * whether the pad is controlled, whether a password is set, the expiry and
+ * whether it is currently expired, and the policy revision.
+ */
+exports.getPadAccessControl = async (padID: string) =>
+    padAccessControl.getAccessStatus(padID);
+
+exports.getPadAccessStatus = exports.getPadAccessControl;
+
+/**
+ * checkPadAccess(padID, [password], [accessPassword]) verifies a credential
+ * against the current policy at the call's effective moment. Returns the full
+ * decision `{allowed, reason, accessStatus, revision, expiresAt, ...}`. This
+ * never throws for a wrong/expired credential: `allowed` is false with a
+ * stable `reason` (`wrong_password`, `expired`, `missing_credentials`, ...).
+ */
+exports.checkPadAccess = async (
+    padID: string, password?: string, accessPassword?: string,
+) => {
+  const presented = password !== undefined && password !== null && String(password) !== ''
+      ? password : accessPassword;
+  return padAccessControl.checkAccess(padID, presented ?? null);
+};
+
+exports.verifyPadAccess = exports.checkPadAccess;
+exports.checkPadPassword = exports.checkPadAccess;
+
+/**
+ * clearPadAccessControl(padID) removes the password/expiry policy; the pad's
+ * original share link becomes open again and remains valid indefinitely.
+ */
+exports.clearPadAccessControl = async (padID: string) => {
+  const cleared = await padAccessControl.removePolicy(padID);
+  return {padID, cleared};
+};
+
+exports.removePadPassword = exports.clearPadAccessControl;
+exports.removePadAccessControl = exports.clearPadAccessControl;
 
 /**
  restoreRevision(padID, rev, [authorId]) Restores revision from past as new changeset

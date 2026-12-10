@@ -620,6 +620,117 @@ token is ignored.
 * `{code: 1, message:"padID does not exist", data: null}`
 * `{code: 1, message:"invalid deletionToken", data: null}`
 
+### Pad access control (password and validity period)
+
+Share links to pads without an access policy keep working indefinitely. For a
+specific pad you can opt into a shared access password and an optional
+absolute validity period. The policy is checked on the pad page, the socket
+join (`CLIENT_READY`), the export/import endpoints and the HTTP API. Wrong
+passwords and expired policies are rejected explicitly (`403` on the HTTP
+page/endpoints, a `deny` socket message with `accessDeniedReason`, and
+`data.allowed === false` from the verification API).
+
+Every policy mutation replaces an immutable snapshot and bumps a per-pad
+revision. Access checks read that snapshot once, so a concurrent password
+change and access check are judged at the effective moment without mixing
+fields from two revisions. Policy changes take effect on the next check;
+grant cookies are bound to the policy revision and stop working as soon as
+the password or expiry is changed. The in-memory index is O(1) per
+document and is persisted to the database.
+
+#### setPadAccessControl(padID, [password], [expiresAt], [expiresInMs], [ttlSeconds])
+* API >= 1.3.2 (also available on every older `/api/<version>/` path)
+
+Creates or updates the access policy for `padID`.
+
+* `password` — shared secret reviewers must present. On update, omitting it
+  keeps the current password; pass a non-empty string to rotate it.
+* `expiresAt` — absolute expiry as epoch milliseconds (epoch seconds and ISO
+  date strings are accepted too). Pass an empty value to clear the expiry.
+  Omitting all expiry fields on update keeps the current deadline.
+* `expiresInMs` / `ttlSeconds` — relative validity window instead of an
+  absolute timestamp.
+
+The response is the password-free policy status:
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "padId": "review-doc",
+    "controlled": true,
+    "hasPassword": true,
+    "expiresAt": 1796935919281,
+    "expired": false,
+    "revision": 2,
+    "createdAt": 1796930000000,
+    "updatedAt": 1796931000000
+  }
+}
+```
+
+Aliases: `setPadPassword(padID, password, [expiresAt], ...)`.
+
+#### getPadAccessControl(padID)
+* API >= 1.3.2
+
+Returns the password-free status shown above. Alias: `getPadAccessStatus`.
+
+#### checkPadAccess(padID, [password], [accessPassword])
+* API >= 1.3.2
+
+Verifies a credential against the current policy. This call returns
+`code: 0` even when access is denied; inspect `data.allowed` and
+`data.reason`. Stable reasons: `allowed`, `no_policy` (the pad has no
+policy and its link stays open), `missing_credentials`, `wrong_password`,
+`expired`, `invalid_grant`.
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "allowed": false,
+    "accessStatus": "deny",
+    "reason": "wrong_password",
+    "code": "wrong_password",
+    "message": "Incorrect access password",
+    "padId": "review-doc",
+    "revision": 2,
+    "expiresAt": 1796935919281,
+    "expired": false
+  }
+}
+```
+
+Aliases: `verifyPadAccess`, `checkPadPassword`.
+
+#### clearPadAccessControl(padID)
+* API >= 1.3.2
+
+Removes the policy; the pad's original share link becomes open again and
+remains valid indefinitely.
+
+*Example returns:*
+```json
+{ "code": 0, "message": "ok", "data": { "padID": "review-doc", "cleared": true } }
+```
+
+Aliases: `removePadPassword`, `removePadAccessControl`.
+
+#### Reviewer-facing HTTP flow
+
+Reviewers open `/p/<padID>` as usual. A controlled pad shows a password
+gate; submitting the form (`POST /p/<padID>/access` with
+`password=...` and an optional `next` path) verifies the password and sets
+an HttpOnly, revision-bound grant cookie, then redirects back to the pad.
+The password can also be supplied as `?accessPassword=<password>` on the pad
+URL or via HTTP Basic auth (password part). Programmatic clients can call
+`GET /p/<padID>/access?accessPassword=<password>` for the JSON decision.
+Socket clients pass `accessPassword` (or `password`) in the `CLIENT_READY`
+message, or rely on the grant cookie.
+
 #### copyPad(sourceID, destinationID[, force=false])
 * API >= 1.2.9
 

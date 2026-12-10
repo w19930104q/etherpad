@@ -65,7 +65,7 @@ Portal submits content into new blog post
 === Usage
 
 ==== API version
-The latest version is `1.3.1`
+The latest version is `1.3.2`
 
 The current version can be queried via /api.
 
@@ -555,6 +555,62 @@ _Example returns:_
 
   * `{code: 0, message:"ok", data: null}`
   * `{code: 1, message:"padID does not exist", data: null}`
+
+==== Pad access control (password and validity period)
+
+Pads without an access policy keep their original share link valid
+indefinitely. The following methods (API >= 1.3.2, also available on every
+older `/api/<version>/` path) add an opt-in shared password and optional
+expiry. Policy changes take effect on the next access check; checks read one
+atomic policy snapshot, so concurrent password changes and accesses are
+judged at the effective moment. The pad page, socket `CLIENT_READY` join,
+export/import endpoints and the HTTP API all enforce the policy; wrong
+passwords and expired policies are rejected explicitly.
+
+===== setPadAccessControl(padID, [password], [expiresAt], [expiresInMs], [ttlSeconds])
+
+Creates or updates the policy. `expiresAt` is epoch milliseconds (epoch
+seconds and ISO dates are accepted); `expiresInMs`/`ttlSeconds` set a
+relative window. Omitting `password`/expiry on update keeps the existing
+values; an empty `expiresAt` clears the deadline. Returns the password-free
+status `{padId, controlled, hasPassword, expiresAt, expired, revision}`.
+Alias: `setPadPassword(padID, password, [expiresAt], ...)`.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {padId:"review-doc", controlled:true, hasPassword:true, expiresAt:1796935919281, expired:false, revision:2}}`
+  * `{code: 1, message:"access password must be a non-empty string", data: null}`
+
+===== getPadAccessControl(padID)
+
+Returns the password-free policy status. Alias: `getPadAccessStatus`.
+
+===== checkPadAccess(padID, [password], [accessPassword])
+
+Verifies a credential against the current policy. The call itself returns
+`code: 0`; inspect `data.allowed` and `data.reason` (`allowed`, `no_policy`,
+`missing_credentials`, `wrong_password`, `expired`, `invalid_grant`).
+Aliases: `verifyPadAccess`, `checkPadPassword`.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {allowed:true, accessStatus:"grant", reason:"allowed", revision:2}}`
+  * `{code: 0, message:"ok", data: {allowed:false, accessStatus:"deny", reason:"wrong_password", revision:2}}`
+
+===== clearPadAccessControl(padID)
+
+Removes the policy; the original share link becomes open and valid again.
+Aliases: `removePadPassword`, `removePadAccessControl`.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {padID:"review-doc", cleared:true}}`
+
+Reviewers use the normal `/p/<padID>` link: controlled pads show a password
+gate (`POST /p/<padID>/access` with `password`), which sets a
+revision-bound HttpOnly grant cookie. The password may also be passed as
+`?accessPassword=...`, via HTTP Basic auth, or in the socket `CLIENT_READY`
+message (`accessPassword`).
 
 ==== copyPad(sourceID, destinationID[, force=false])
  * API >= 1.2.8

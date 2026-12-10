@@ -335,6 +335,17 @@ export type SettingsType = {
     excludeGroupPads: boolean,
     excludePattern: string | null,
   },
+  padAccessControl: {
+    /** Master switch for per-document password/expiry gates. The feature is
+     *  opt-in per pad via the setPadAccessControl API; with this set to false
+     *  every pad behaves as before even if a policy record exists. */
+    enabled: boolean,
+    /** Lifetime of the revision-bound grant cookie issued after a correct
+     *  password. 0 issues a session cookie. The cookie is always re-checked
+     *  against the current policy revision and expiry, so rotating the
+     *  password or changing the validity takes effect immediately. */
+    grantCookieTtlHours: number,
+  },
   gdprAuthorErasure: {
     enabled: boolean,
   },
@@ -868,6 +879,18 @@ const settings: SettingsType = {
     sweepIntervalHours: 1,
     excludeGroupPads: true,
     excludePattern: null,
+  },
+  /*
+   * Per-document access control for external-review links. Each pad can be
+   * given a shared access password and an absolute validity period through
+   * the setPadAccessControl API (or the HTTP API). Pads without a policy keep
+   * their original indefinitely-valid share link. Settings changes are
+   * visible to the next access check; grant cookies are bound to the policy
+   * revision. See src/node/utils/PadAccessControl.ts.
+   */
+  padAccessControl: {
+    enabled: true,
+    grantCookieTtlHours: 12,
   },
   /*
    * GDPR Art. 17 author erasure REST endpoint (anonymizeAuthor).

@@ -318,6 +318,85 @@ const resources:SwaggerUIResource = {
       summary: 'returns server-wide statistics',
     },
   },
+
+  // Per-document access control (password + validity period)
+  padAccess: {
+    setPadAccessControl: {
+      operationId: 'setPadAccessControl',
+      summary: 'sets or updates a pad access password and validity period',
+      description:
+          'Configures per-document access control for an external-review link. ' +
+          'Omitting password on update keeps the current one; expiresAt is epoch ms ' +
+          '(seconds/ISO accepted) and expiresInMs/ttlSeconds set a relative window.',
+      responseSchema: {
+        padId: {type: 'string'},
+        controlled: {type: 'boolean'},
+        hasPassword: {type: 'boolean'},
+        expiresAt: {type: 'integer', nullable: true},
+        expired: {type: 'boolean'},
+        revision: {type: 'integer'},
+      },
+    },
+    setPadPassword: {
+      operationId: 'setPadPassword',
+      summary: 'alias of setPadAccessControl (password-first name)',
+    },
+    getPadAccessControl: {
+      operationId: 'getPadAccessControl',
+      summary: 'returns the password-free access-control status of a pad',
+      responseSchema: {
+        padId: {type: 'string'},
+        controlled: {type: 'boolean'},
+        hasPassword: {type: 'boolean'},
+        expiresAt: {type: 'integer', nullable: true},
+        expired: {type: 'boolean'},
+        revision: {type: 'integer'},
+      },
+    },
+    getPadAccessStatus: {
+      operationId: 'getPadAccessStatus',
+      summary: 'alias of getPadAccessControl',
+    },
+    checkPadAccess: {
+      operationId: 'checkPadAccess',
+      summary: 'verifies a pad access password against the current policy',
+      description:
+          'Returns code 0 with data.allowed false and a stable reason ' +
+          '(wrong_password, expired, missing_credentials, invalid_grant) on denial.',
+      responseSchema: {
+        allowed: {type: 'boolean'},
+        accessStatus: {type: 'string'},
+        reason: {type: 'string'},
+        padId: {type: 'string'},
+        revision: {type: 'integer', nullable: true},
+        expiresAt: {type: 'integer', nullable: true},
+      },
+    },
+    verifyPadAccess: {
+      operationId: 'verifyPadAccess',
+      summary: 'alias of checkPadAccess',
+    },
+    checkPadPassword: {
+      operationId: 'checkPadPassword',
+      summary: 'alias of checkPadAccess',
+    },
+    clearPadAccessControl: {
+      operationId: 'clearPadAccessControl',
+      summary: 'removes the access policy so the original link is open again',
+      responseSchema: {
+        padID: {type: 'string'},
+        cleared: {type: 'boolean'},
+      },
+    },
+    removePadPassword: {
+      operationId: 'removePadPassword',
+      summary: 'alias of clearPadAccessControl',
+    },
+    removePadAccessControl: {
+      operationId: 'removePadAccessControl',
+      summary: 'alias of clearPadAccessControl',
+    },
+  },
 };
 
 const defaultResponses = {
@@ -511,6 +590,7 @@ const generateDefinitionForVersion = (
       {name: 'group',   description: 'Groups (multi-tenant pads)'},
       {name: 'chat',    description: 'In-pad chat history'},
       {name: 'server',  description: 'Server-level operations (stats, token check)'},
+      {name: 'padAccess', description: 'Per-document password and expiry access control'},
     ],
     paths: {},
     components: {

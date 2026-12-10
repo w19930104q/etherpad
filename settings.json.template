@@ -334,6 +334,30 @@
   },
 
   /*
+   * Per-document access control for links sent to external reviewers.
+   *
+   * Pads without a policy keep their original share link valid forever. For
+   * a specific pad, call the setPadAccessControl API (or POST
+   * /p/<padID>/access) to set a shared access password and an optional
+   * expiry time. Wrong passwords and expired policies are rejected with an
+   * explicit 403; policy changes are applied to the next access check and
+   * grant cookies are bound to the policy revision, so rotating the password
+   * or changing the validity takes effect immediately, even for sessions
+   * that already passed the gate.
+   *
+   * enabled               - master switch for the gate. The per-pad policy
+   *                          itself is the opt-in; leave this true.
+   * grantCookieTtlHours   - lifetime of the cookie that remembers a correct
+   *                          password. 0 issues a session cookie. The cookie
+   *                          is always re-validated against the current
+   *                          policy expiry and revision.
+   */
+  "padAccessControl": {
+    "enabled": true,
+    "grantCookieTtlHours": 12
+  },
+
+  /*
    * GDPR Art. 17 author erasure REST endpoint (anonymizeAuthor).
    *
    * Disabled by default — enable only when an operator process exists to

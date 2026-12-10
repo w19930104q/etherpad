@@ -465,5 +465,15 @@
   "pad.impexp.copypaste": "Please copy paste",
   "pad.impexp.exportdisabled": "Exporting as {{type}} format is disabled. Please contact your system administrator for details.",
   "pad.impexp.maxFileSize": "File too big. Contact your site administrator to increase the allowed file size for import",
-  "pad.social.description": "A collaborative document that everyone can edit in real time."
+  "pad.social.description": "A collaborative document that everyone can edit in real time.",
+  "pad_access.title": "Document password",
+  "pad_access.prompt": "This document is protected. Enter the access password shared by the sender to continue.",
+  "pad_access.password_label": "Access password",
+  "pad_access.submit": "Open document",
+  "pad_access.wrong_password": "The password you entered is incorrect. Please try again.",
+  "pad_access.expired": "This document's access validity period has ended. Please contact the sender for a new link.",
+  "pad_access.invalid_grant": "Your previous access grant was revoked because the password or validity settings changed. Please enter the current password.",
+  "pad_access.required": "Access password required.",
+  "pad_access.denied": "Access denied.",
+  "pad_access.help": "Protected document · access is checked on every visit"
 }

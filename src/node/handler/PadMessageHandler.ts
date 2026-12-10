@@ -57,6 +57,7 @@ import {ChangeSet} from "../types/ChangeSet";
 import {ChatMessageMessage, ClientReadyMessage, ClientSaveRevisionMessage, ClientSuggestUserName, ClientUserChangesMessage, ClientVarMessage, CustomMessage, PadDeleteMessage, PadOptionsMessage, UserNewInfoMessage} from "../../static/js/types/SocketIOMessage";
 import {Builder} from "../../static/js/Builder";
 const webaccess = require('../hooks/express/webaccess');
+const padAccessControl = require('../utils/PadAccessControl');
 import {readCookieFromHeader} from '../utils/socketOrigin';
 
 // The pad origin check (hooks/express/socketio.ts padOriginMiddleware) marks a
@@ -594,6 +595,47 @@ exports.handleMessage = async (socket:any, message: ClientVarMessage) => {
     socket.emit('message', {accessStatus});
     throw new Error('access denied');
   }
+
+  // Per-document password/expiry gate. The core check reads one atomic
+  // policy snapshot at this effective moment, so a concurrent password
+  // rotation cannot produce a mixed verdict. Credentials arrive via the
+  // CLIENT_READY payload (programmatic clients), the socket handshake query
+  // or auth payload, or the revision-bound grant cookie set by the HTTP gate.
+  {
+    const handshakeQuery = socket.handshake?.query || {};
+    const handshakeAuth = socket.handshake?.auth || {};
+    // CLIENT_READY carries the optional document password for programmatic
+    // clients; the base message type does not declare these vendor fields.
+    const clientMessage = message as any;
+    const presentedPassword =
+        (typeof clientMessage.accessPassword === 'string' ? clientMessage.accessPassword : null) ??
+        (typeof clientMessage.password === 'string' ? clientMessage.password : null) ??
+        (typeof handshakeQuery.accessPassword === 'string' ? handshakeQuery.accessPassword : null) ??
+        (typeof handshakeQuery.password === 'string' ? handshakeQuery.password : null) ??
+        (typeof handshakeAuth.accessPassword === 'string' ? handshakeAuth.accessPassword : null) ??
+        (typeof handshakeAuth.password === 'string' ? handshakeAuth.password : null);
+    const gateCookieHeader = ambientCredentialsTrusted(socket)
+        ? (socket.request?.headers?.cookie || '') : '';
+    const grantCookie =
+        readCookieFromHeader(gateCookieHeader, padAccessControl.grantCookieName(messagePadId));
+    const padDecision = padAccessControl.checkAccess(messagePadId, {
+      password: presentedPassword ?? undefined,
+      grant: grantCookie ?? undefined,
+    });
+    if (!padDecision.allowed) {
+      messageLogger.info(
+          `pad access control denied for ${messagePadId}: ${padDecision.reason}`);
+      socket.emit('message', {
+        accessStatus: 'deny',
+        accessDeniedReason: padDecision.reason,
+        reason: padDecision.reason,
+        code: padDecision.code,
+        message: padDecision.message,
+      });
+      throw new Error(`pad access denied: ${padDecision.reason}`);
+    }
+  }
+
   if (sessioninfos[socket.id] !== thisSession) throw new Error('client disconnected');
   if (pending && joinGeneration! < (thisSession.joinGeneration || 0)) return;
   if (thisSession.author != null && thisSession.author !== authorID) {

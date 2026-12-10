@@ -12,6 +12,19 @@ import readOnlyManager from '../../db/ReadOnlyManager';
 const rateLimit = require('express-rate-limit');
 const securityManager = require('../../db/SecurityManager');
 const webaccess = require('./webaccess');
+const padAccessControl = require('../../utils/PadAccessControl');
+const padAccessGate = require('./padAccessControl');
+
+/** Applies the per-document password/expiry policy to content endpoints.
+ *  Returns the decision; the caller sends the denial response. */
+const checkDocumentGate = async (req:any): Promise<any> => {
+  let padId = req.params.pad;
+  if (readOnlyManager.isReadOnlyId(padId)) {
+    padId = await readOnlyManager.getPadId(padId) || padId;
+  }
+  return padAccessControl.checkAccess(
+      padId, padAccessGate.credentialFromRequest(req, padId));
+};
 
 exports.expressCreateServer = (hookName:string, args:ArgsExpressType, cb:Function) => {
   const limiter = rateLimit({
@@ -48,6 +61,12 @@ exports.expressCreateServer = (hookName:string, args:ArgsExpressType, cb:Functio
         // no HTML escaping and it would lead to an XSS
         res.send('This export is not enabled at this Etherpad instance. Set the path to soffice ' +
                  '(LibreOffice) in settings.json to enable this feature');
+        return;
+      }
+
+      const padGate = await checkDocumentGate(req);
+      if (!padGate.allowed) {
+        res.status(403).type('text/plain').send(`Access denied: ${padGate.message}`);
         return;
       }
 
@@ -105,6 +124,10 @@ exports.expressCreateServer = (hookName:string, args:ArgsExpressType, cb:Functio
           user);
       if (accessStatus !== 'grant' || !webaccess.userCanModify(req.params.pad, req)) {
         return res.status(403).send('Forbidden');
+      }
+      const padGate = await checkDocumentGate(req);
+      if (!padGate.allowed) {
+        return res.status(403).send(`Forbidden: ${padGate.message}`);
       }
       await importHandler.doImport(req, res, req.params.pad, authorId);
     })().catch((err) => next(err || new Error(err)));

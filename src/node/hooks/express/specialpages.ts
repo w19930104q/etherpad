@@ -10,6 +10,7 @@ import settings, {getEpVersion} from '../../utils/Settings';
 import {ensureAuthorTokenCookie} from '../../utils/ensureAuthorTokenCookie';
 import util from 'node:util';
 const webaccess = require('./webaccess');
+const padAccessGate = require('./padAccessControl');
 const plugins = require('../../../static/js/pluginfw/plugin_defs');
 const i18n = require('../i18n');
 import {renderSocialMeta} from '../../utils/socialMeta';
@@ -207,7 +208,8 @@ const handleLiveReload = async (args: ArgsExpressType, padString: string, timeSl
 
 
 
-      setRouteHandler("/p/:pad", (req: any, res: any, next: Function) => {
+      setRouteHandler("/p/:pad", async (req: any, res: any, next: Function) => {
+        if (!await padAccessGate.enforcePadPageAccess(req, res)) return;
         ensureAuthorTokenCookie(req, res, settings);
         // The below might break for pads being rewritten
         const isReadOnly = !webaccess.userCanModify(req.params.pad, req);
@@ -245,7 +247,7 @@ const handleLiveReload = async (args: ArgsExpressType, padString: string, timeSl
         res.send(output)
       })
 
-      setRouteHandler("/p/:pad/timeslider", (req: any, res: any, next: Function) => {
+      setRouteHandler("/p/:pad/timeslider", async (req: any, res: any, next: Function) => {
         // Direct visits (legacy bookmarks) get redirected back to the pad,
         // where the in-pad PadModeController handles entering history mode.
         // The iframe used by history mode requests this URL with ?embed=1
@@ -253,6 +255,7 @@ const handleLiveReload = async (args: ArgsExpressType, padString: string, timeSl
         if (req.query.embed !== '1') {
           return res.redirect(302, `../${encodeURIComponent(req.params.pad)}`);
         }
+        if (!await padAccessGate.enforcePadPageAccess(req, res)) return;
         ensureAuthorTokenCookie(req, res, settings);
         // The below might break for pads being rewritten
         const isReadOnly = !webaccess.userCanModify(req.params.pad, req);
@@ -397,7 +400,12 @@ exports.expressCreateServer = async (_hookName: string, args: ArgsExpressType, c
 
 
     // serve pad.html under /p
-    args.app.get('/p/:pad', (req: any, res: any, next: Function) => {
+    args.app.get('/p/:pad', async (req: any, res: any, next: Function) => {
+      // Per-document password/expiry gate. When the document has an access
+      // policy the gate sends the password page or an explicit denial and
+      // the editor HTML is never rendered; uncontrolled pads pass through
+      // unchanged so existing share links keep working indefinitely.
+      if (!await padAccessGate.enforcePadPageAccess(req, res)) return;
       ensureAuthorTokenCookie(req, res, settings);
       // The below might break for pads being rewritten
       const isReadOnly = !webaccess.userCanModify(req.params.pad, req);
@@ -426,7 +434,7 @@ exports.expressCreateServer = async (_hookName: string, args: ArgsExpressType, c
     });
 
     // serve timeslider.html under /p/$padname/timeslider
-    args.app.get('/p/:pad/timeslider', (req: any, res: any, next: Function) => {
+    args.app.get('/p/:pad/timeslider', async (req: any, res: any, next: Function) => {
       // Direct visits (legacy bookmarks) get redirected back to the pad,
       // where the in-pad PadModeController handles entering history mode.
       // The iframe used by history mode requests this URL with ?embed=1
@@ -440,6 +448,7 @@ exports.expressCreateServer = async (_hookName: string, args: ArgsExpressType, c
         varyOnProxyPath(res);
         return res.redirect(302, `${proxyPath}/p/${encodeURIComponent(req.params.pad)}`);
       }
+      if (!await padAccessGate.enforcePadPageAccess(req, res)) return;
       ensureAuthorTokenCookie(req, res, settings);
       hooks.callAll('padInitToolbar', {
         toolbar,

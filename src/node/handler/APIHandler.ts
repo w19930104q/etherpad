@@ -149,8 +149,35 @@ version['1.3.1'] = {
   anonymizeAuthor: ['authorID'],
 };
 
+// Per-document access control (password + validity period). The same
+// functions are also merged into every older API version below so clients
+// that pin `/api/1/...` can use them without a version bump.
+const padAccessApiFunctions: MapArrayType<string[]> = {
+  setPadAccessControl: ['padID', 'password', 'expiresAt', 'expiresInMs', 'ttlSeconds'],
+  setPadPassword: ['padID', 'password', 'expiresAt', 'expiresInMs', 'ttlSeconds'],
+  getPadAccessControl: ['padID'],
+  getPadAccessStatus: ['padID'],
+  checkPadAccess: ['padID', 'password', 'accessPassword'],
+  verifyPadAccess: ['padID', 'password', 'accessPassword'],
+  checkPadPassword: ['padID', 'password'],
+  clearPadAccessControl: ['padID'],
+  removePadPassword: ['padID'],
+  removePadAccessControl: ['padID'],
+};
+
+version['1.3.2'] = {
+  ...version['1.3.1'],
+  ...padAccessApiFunctions,
+};
+
+// Expose the access-control functions on every supported version, including
+// the flat `/api/1/` path that most integrations and tests use.
+for (const existingVersion of Object.values(version)) {
+  Object.assign(existingVersion, padAccessApiFunctions);
+}
+
 // set the latest available API version here
-exports.latestApiVersion = '1.3.1';
+exports.latestApiVersion = '1.3.2';
 
 // exports the versions so it can be used by the new Swagger endpoint
 exports.version = version;
