@@ -556,6 +556,46 @@ _Example returns:_
   * `{code: 0, message:"ok", data: null}`
   * `{code: 1, message:"padID does not exist", data: null}`
 
+==== listRecycleBin([pattern], [offset], [limit])
+ * API >= 1.3.2
+
+Lists pads in the recycle bin. Deleted pads are stored as complete snapshots
+for `recycleBin.retentionDays`; the response returns metadata only.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {total: 1, results: [{padId: "foo", deletedAt: 1796923200000, expiresAt: 1799515200000, title: "Foo", keyCount: 12}]}}`
+
+==== restorePad(padID)
+ * API >= 1.3.2
+
+Restores a recycled pad with its original text, revisions, chat and
+read-only link. Concurrent delete and restore calls for the same pad are
+serialised.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {restored: true, padId: "foo"}}`
+  * `{code: 1, message:"recycle bin item does not exist", data: null}`
+
+==== purgeRecyclePad(padID)
+ * API >= 1.3.2
+
+Permanently removes one recycle-bin snapshot.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {purged: true, padId: "foo"}}`
+
+==== emptyRecycleBin()
+ * API >= 1.3.2
+
+Permanently removes every recycle-bin snapshot.
+
+_Example returns:_
+
+  * `{code: 0, message:"ok", data: {purged: 12}}`
+
 ==== copyPad(sourceID, destinationID[, force=false])
  * API >= 1.2.8
 

@@ -203,7 +203,44 @@ const resources:SwaggerUIResource = {
     },
     delete: {
       operationId: 'deletePad',
-      summary: 'deletes a pad',
+      summary: 'deletes a pad and moves it to the recycle bin when enabled',
+      description:
+          'By default the pad is snapshotted into the recycle bin before its active records are removed. ' +
+          'Set recycleBin.enabled=false to restore immediate permanent deletion.',
+    },
+    listRecycleBin: {
+      operationId: 'listRecycleBin',
+      summary: 'lists pads currently in the recycle bin',
+      responseSchema: {
+        total: {type: 'integer'},
+        results: {
+          type: 'array',
+          items: {type: 'object'},
+        },
+      },
+    },
+    restoreRecyclePad: {
+      operationId: 'restorePad',
+      summary: 'restores a recycled pad with its stored content and history',
+      responseSchema: {
+        restored: {type: 'boolean'},
+        padId: {type: 'string'},
+      },
+    },
+    purgeRecyclePad: {
+      operationId: 'purgeRecyclePad',
+      summary: 'permanently deletes one recycle-bin item',
+      responseSchema: {
+        purged: {type: 'boolean'},
+        padId: {type: 'string'},
+      },
+    },
+    emptyRecycleBin: {
+      operationId: 'emptyRecycleBin',
+      summary: 'permanently deletes every recycle-bin item',
+      responseSchema: {
+        purged: {type: 'integer'},
+      },
     },
     getReadOnlyID: {
       operationId: 'getReadOnlyID',

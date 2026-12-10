@@ -1936,3 +1936,22 @@ a.pm-btn-primary:link, a.pm-btn-primary:visited { color: #fff; }
   .pm-help-grid { grid-template-columns: 1fr; }
   .pm-hook { grid-template-columns: 1fr; }
 }
+
+/* Recycle bin */
+.pm-empty-hint {
+  margin: 8px auto 0;
+  max-width: 48ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.pm-btn:disabled,
+.pm-btn-icon:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.pm-row-actions .pm-btn--sm:disabled {
+  opacity: .7;
+}

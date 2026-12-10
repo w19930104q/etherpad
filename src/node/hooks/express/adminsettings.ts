@@ -14,6 +14,7 @@ const padManager = require('../../db/PadManager');
 const db = require('../../db/DB');
 const api = require('../../db/API');
 import {deleteRevisions} from '../../utils/Cleanup';
+const recycleBin = require('../../utils/RecycleBin');
 
 
 const queryPadLimit = 12;
@@ -323,7 +324,7 @@ exports.socketio = (hookName: string, {io}: any) => {
             // authors, deletion token, hooks).
             logger.info(`Deleting pad: ${padId}`);
             const pad = await padManager.getPad(padId);
-            await pad.remove();
+            await recycleBin.recyclePad(padId, {pad});
             socket.emit('results:deletePad', padId);
             return;
           } catch (err) {
@@ -359,6 +360,58 @@ exports.socketio = (hookName: string, {io}: any) => {
         logger.error(`deletePad failed for "${padId}": ${safeErr(err)}`);
       }
     })
+
+    socket.on('recycleBinLoad', async (query: any = {}) => {
+      try {
+        const pattern = typeof query?.pattern === 'string' ? query.pattern : '';
+        const offset = Number.isFinite(Number(query?.offset)) ? Number(query.offset) : 0;
+        const limit = Number.isFinite(Number(query?.limit)) ? Number(query.limit) : 50;
+        const data = await recycleBin.listRecycleItems({pattern, offset, limit});
+        socket.emit('results:recycleBinLoad', data);
+      } catch (err) {
+        logger.error(`recycleBinLoad failed: ${safeErr(err)}`);
+        socket.emit('results:recycleBinLoad', {total: 0, results: [], error: safeErr(err)});
+      }
+    });
+
+    socket.on('restoreRecyclePad', async (payload: any) => {
+      const padId = typeof payload === 'string' ? payload : payload?.padId;
+      try {
+        if (typeof padId !== 'string' || padId.length === 0) {
+          throw new Error('padId is required');
+        }
+        const result = await recycleBin.restorePad(padId);
+        logger.info(`Admin restored recycled pad: ${padId}`);
+        socket.emit('results:restoreRecyclePad', {ok: true, ...result});
+      } catch (err) {
+        logger.error(`restoreRecyclePad failed for "${padId}": ${safeErr(err)}`);
+        socket.emit('results:restoreRecyclePad', {ok: false, padId, error: safeErr(err)});
+      }
+    });
+
+    socket.on('purgeRecyclePad', async (payload: any) => {
+      const padId = typeof payload === 'string' ? payload : payload?.padId;
+      try {
+        if (typeof padId !== 'string' || padId.length === 0) {
+          throw new Error('padId is required');
+        }
+        const result = await recycleBin.purgeRecycleItem(padId);
+        socket.emit('results:purgeRecyclePad', {ok: true, ...result});
+      } catch (err) {
+        logger.error(`purgeRecyclePad failed for "${padId}": ${safeErr(err)}`);
+        socket.emit('results:purgeRecyclePad', {ok: false, padId, error: safeErr(err)});
+      }
+    });
+
+    socket.on('emptyRecycleBin', async () => {
+      try {
+        const result = await recycleBin.emptyRecycleBin();
+        socket.emit('results:emptyRecycleBin', {ok: true, ...result});
+      } catch (err) {
+        logger.error(`emptyRecycleBin failed: ${safeErr(err)}`);
+        socket.emit('results:emptyRecycleBin', {ok: false, error: safeErr(err)});
+      }
+    });
 
    type PadCreationOptions = {
      padName: string,

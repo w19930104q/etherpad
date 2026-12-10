@@ -605,7 +605,13 @@ returns the list of users that are currently editing this pad
 * API >= 1
 * `deletionToken` in the same release as `allowPadDeletionByAllUsers`
 
-deletes a pad.
+Deletes a pad. With the default `recycleBin.enabled = true` setting, the pad
+is moved to the recycle bin instead of being permanently erased: Etherpad
+stores a complete snapshot of its main record, revisions, chat and read-only
+mapping before removing the active pad. The item is kept for
+`recycleBin.retentionDays` (default 30) and then purged by the periodic
+sweep. Set `recycleBin.enabled = false` to keep the previous immediate
+`Pad.remove()` behaviour.
 
 `deletionToken` is the one-shot recovery token returned by `createPad` /
 `createGroupPad`. An apikey-authenticated caller can pass any (or no) token
@@ -619,6 +625,68 @@ token is ignored.
 * `{code: 0, message:"ok", data: null}`
 * `{code: 1, message:"padID does not exist", data: null}`
 * `{code: 1, message:"invalid deletionToken", data: null}`
+
+#### listRecycleBin([pattern], [offset], [limit])
+* API >= 1.3.2
+
+Lists recycled pads newest-deleted first. `pattern` matches the original pad
+ID or snapshot title. `offset` defaults to 0 and `limit` defaults to 100
+(capped at 500). The response contains metadata only; snapshot records are
+never returned.
+
+*Example returns:*
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "total": 1,
+    "results": [{
+      "id": "cmVjeWNsZV9leGFtcGxl",
+      "padId": "recycle-example",
+      "deletedAt": 1796923200000,
+      "expiresAt": 1799515200000,
+      "retentionDays": 30,
+      "lastEdited": 1796923190000,
+      "title": "My document",
+      "head": 4,
+      "chatHead": 0,
+      "keyCount": 12
+    }]
+  }
+}
+```
+
+#### restorePad(padID)
+* API >= 1.3.2
+
+Restores a recycled pad from its complete snapshot. The restored pad has the
+same text, revisions, chat and read-only link as when it was deleted. Delete
+and restore for the same pad are serialised, so concurrent calls cannot leave
+the pad in neither namespace. The recycle item is removed after the snapshot
+has been written back and the pad has been reloaded.
+
+*Example returns:*
+* `{code: 0, message:"ok", data: {restored: true, padId: "recycle-example", item: {...}}}`
+* `{code: 1, message:"recycle bin item does not exist", data: null}`
+
+#### purgeRecyclePad(padID)
+* API >= 1.3.2
+
+Permanently deletes one recycle-bin item and its snapshot. This does not
+delete an active pad with the same ID.
+
+*Example returns:*
+* `{code: 0, message:"ok", data: {purged: true, padId: "recycle-example"}}`
+
+#### emptyRecycleBin()
+* API >= 1.3.2
+
+Permanently deletes every recycle-bin item and snapshot.
+
+*Example returns:*
+* `{code: 0, message:"ok", data: {purged: 12}}`
 
 #### copyPad(sourceID, destinationID[, force=false])
 * API >= 1.2.9

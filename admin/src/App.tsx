@@ -6,7 +6,7 @@ import {NavLink, Outlet, useNavigate} from "react-router-dom";
 import {useStore} from "./store/store.ts";
 import {LoadingScreen} from "./utils/LoadingScreen.tsx";
 import {Trans, useTranslation} from "react-i18next";
-import {Cable, Construction, Crown, NotepadText, Wrench, PhoneCall, LucideMenu, Bell, Users} from "lucide-react";
+import {Cable, Construction, Crown, NotepadText, Wrench, PhoneCall, LucideMenu, Bell, Users, Recycle} from "lucide-react";
 import {UpdateBanner} from "./components/UpdateBanner";
 
 const WS_URL = import.meta.env.DEV ? 'http://localhost:9001' : ''
@@ -207,6 +207,14 @@ export const App = () => {
             >
               <span className="sidebar-nav-icon"><NotepadText size={18}/></span>
               {sidebarOpen && <span className="sidebar-nav-label"><Trans i18nKey="ep_admin_pads:ep_adminpads2_manage-pads"/></span>}
+            </NavLink>
+            <NavLink
+              to="/recycle-bin"
+              className={({isActive}) => `sidebar-nav-item${isActive ? ' is-active' : ''}`}
+              title={sidebarOpen ? undefined : t('admin_recycle.nav')}
+            >
+              <span className="sidebar-nav-icon"><Recycle size={18}/></span>
+              {sidebarOpen && <span className="sidebar-nav-label"><Trans i18nKey="admin_recycle.nav"/></span>}
             </NavLink>
             {erasureEnabled && (
               <NavLink

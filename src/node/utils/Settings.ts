@@ -335,6 +335,11 @@ export type SettingsType = {
     excludeGroupPads: boolean,
     excludePattern: string | null,
   },
+  recycleBin: {
+    enabled: boolean,
+    retentionDays: number,
+    sweepIntervalHours: number,
+  },
   gdprAuthorErasure: {
     enabled: boolean,
   },
@@ -868,6 +873,17 @@ const settings: SettingsType = {
     sweepIntervalHours: 1,
     excludeGroupPads: true,
     excludePattern: null,
+  },
+  /*
+   * Deleted pads are moved to the recycle bin and can be restored with
+   * their complete revision history. Items older than retentionDays are
+   * permanently removed by the periodic sweep. Set enabled to false for the
+   * previous immediate-deletion behaviour.
+   */
+  recycleBin: {
+    enabled: true,
+    retentionDays: 30,
+    sweepIntervalHours: 1,
   },
   /*
    * GDPR Art. 17 author erasure REST endpoint (anonymizeAuthor).

@@ -117,6 +117,13 @@
       }
     },
     {
+      "name": "recycleBin",
+      "hooks": {
+        "expressCreateServer": "ep_etherpad-lite/node/utils/RecycleBin",
+        "shutdown": "ep_etherpad-lite/node/utils/RecycleBin"
+      }
+    },
+    {
       "name": "updateStatus",
       "post": ["ep_etherpad-lite/admin"],
       "hooks": {

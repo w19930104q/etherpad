@@ -40,6 +40,7 @@ const AUDITED = [
   'admin/src/pages/LoginScreen.tsx',
   'admin/src/pages/UpdatePage.tsx',
   'admin/src/pages/ShoutPage.tsx',
+  'admin/src/pages/RecycleBinPage.tsx',
 ];
 
 describe('admin i18n source lint', () => {

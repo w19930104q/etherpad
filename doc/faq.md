@@ -164,17 +164,34 @@ Use the HTTP API `deletePad` method:
 curl -s "${ETHERPAD_HOST}/api/${ETHERPAD_API_VERSION}/deletePad?apikey=${ETHERPAD_API_KEY}&padID=foo"
 ```
 
-The API also offers `copyPad`, `movePad`, `getRevisionsCount` and more — see the
-[HTTP API chapter](./api/http_api.md).
+By default (`recycleBin.enabled: true`), deletion moves the pad into the
+recycle bin. Etherpad keeps a complete snapshot of the document, revision
+history, chat and read-only link for `recycleBin.retentionDays` (default 30
+days, configurable in `settings.json`). Restore it from the admin
+**Recycle bin** page at `/admin/recycle-bin` or with `restorePad`:
 
-For a web UI, install the `ep_adminpads2` plugin and manage pads from
-`/admin/pads`, where you can search, view and delete pads.
+```bash
+curl -s "${ETHERPAD_HOST}/api/${ETHERPAD_API_VERSION}/restorePad?apikey=${ETHERPAD_API_KEY}&padID=foo"
+```
+
+Use `listRecycleBin`, `purgeRecyclePad` or `emptyRecycleBin` to inspect or
+permanently remove items before the automatic expiry sweep. Set
+`recycleBin.enabled: false` if you want deletion to remain immediate and
+permanent. The API also offers `copyPad`, `movePad`, `getRevisionsCount` and
+more — see the [HTTP API chapter](./api/http_api.md).
+
+The built-in admin panel manages pads at `/admin/pads` and recycled pads at
+`/admin/recycle-bin`, where you can search, restore, permanently delete and
+empty the bin.
 
 The `deletePad` CLI tool is also available for operators:
 
 ```bash
 pnpm run --filter bin deletePad <padID>
 ```
+
+The CLI calls the same API, so the deleted pad follows the configured
+recycle-bin retention instead of being erased immediately.
 
 ## How do I back up and restore pads?
 

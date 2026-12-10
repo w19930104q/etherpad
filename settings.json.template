@@ -334,6 +334,29 @@
   },
 
   /*
+   * Recycle bin for manually deleted pads.
+   *
+   * Every deletePad / pad-settings delete / admin delete first stores a
+   * complete snapshot of the pad (current text, all revisions, chat and
+   * read-only links) here. The pad can then be restored from the admin
+   * recycle-bin page or the restorePad API with the same content and
+   * history.
+   *
+   * enabled            - true by default so an accidental deletion is
+   *                        recoverable. Set false to restore immediate
+   *                        permanent deletion.
+   * retentionDays      - how long a recycled pad is kept. Fractional days
+   *                        are accepted for tests and short instances; 0
+   *                        makes items eligible for cleanup immediately.
+   * sweepIntervalHours  - how often expired recycle items are purged.
+   */
+  "recycleBin": {
+    "enabled": true,
+    "retentionDays": 30,
+    "sweepIntervalHours": 1
+  },
+
+  /*
    * GDPR Art. 17 author erasure REST endpoint (anonymizeAuthor).
    *
    * Disabled by default — enable only when an operator process exists to

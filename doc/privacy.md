@@ -95,6 +95,46 @@ deletion is covered separately by the deletion-token mechanism in
 the rest of the GDPR work is tracked in
 [ether/etherpad#6701](https://github.com/ether/etherpad/issues/6701).
 
+## Recycle bin
+
+Manual pad deletion is recoverable by default. When
+`recycleBin.enabled` is `true` (the default), `deletePad`, the pad settings
+delete action and the admin pads delete action first store a complete
+recycle-bin snapshot in the configured database:
+
+- the main pad record and current document text/attributes;
+- every revision and the attribute pool needed to reconstruct history;
+- chat messages and the deletion token;
+- the read-only mapping;
+- metadata used by the admin recycle-bin page.
+
+The active pad is then disconnected and removed through the normal
+`Pad.remove()` path. A restore writes the snapshot back and reloads the pad,
+so the content and revision history match the state at deletion time. Delete
+and restore operations for one pad are serialised inside the server.
+
+Retention is configured with:
+
+```jsonc
+"recycleBin": {
+  "enabled": true,
+  "retentionDays": 30,
+  "sweepIntervalHours": 1
+}
+```
+
+Items whose `deletedAt + retentionDays` has passed are permanently removed
+by an in-process sweep that starts one minute after boot and then runs every
+`sweepIntervalHours`. Fractional days are accepted. An administrator can also
+restore, permanently delete one item, or empty the bin from
+`/admin/recycle-bin` or the recycle-bin HTTP API.
+
+The snapshot is stored in the same database and therefore follows the same
+backup and access controls as pad data. Set `recycleBin.enabled` to `false`
+for the previous immediate-deletion behaviour. This recycle bin is separate
+from the optional inactivity-based `padRetention` feature below; that feature
+still performs permanent hard deletion when enabled.
+
 ## Pad retention (optional)
 
 Etherpad keeps every pad forever unless you tell it otherwise. The

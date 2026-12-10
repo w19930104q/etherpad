@@ -40,6 +40,7 @@ import {anonymizeIp} from '../utils/anonymizeIp';
 import {isAcceptingConnections} from '../updater/SessionDrainer';
 import {SYSTEM_AUTHOR_ID, isSystemAuthor} from '../utils/SystemAuthor';
 import {checkOnOpen as checkPadRetentionOnOpen} from '../utils/PadRetention';
+const recycleBin = require('../utils/RecycleBin');
 const logIp = (ip: string | null | undefined) => anonymizeIp(ip, settings.ipLogging);
 const securityManager = require('../db/SecurityManager');
 const plugins = require('../../static/js/pluginfw/plugin_defs');
@@ -370,7 +371,7 @@ const handlePadDelete = async (
   const flagOk = !tokenSupplied && !isCreator && settings.allowPadDeletionByAllUsers && writable;
 
   if (creatorOk || tokenOk || flagOk) {
-    await retrievedPad.remove();
+    await recycleBin.recyclePad(padId, {pad: retrievedPad});
     return;
   }
 

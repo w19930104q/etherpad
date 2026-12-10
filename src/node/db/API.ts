@@ -37,6 +37,7 @@ const groupManager = require('./GroupManager');
 const authorManager = require('./AuthorManager');
 const sessionManager = require('./SessionManager');
 const padDeletionManager = require('./PadDeletionManager');
+const recycleBin = require('../utils/RecycleBin');
 const exportHtml = require('../utils/ExportHtml');
 const exportTxt = require('../utils/ExportTxt');
 const importHtml = require('../utils/ImportHtml');
@@ -582,7 +583,40 @@ exports.deletePad = async (padID: string, deletionToken?: string) => {
       !await padDeletionManager.isValidDeletionToken(padID, deletionToken)) {
     throw new CustomError('invalid deletionToken', 'apierror');
   }
-  await pad.remove();
+  // The recycle bin snapshots the complete pad before the active records are
+  // removed. When recycleBin.enabled is false the service performs the same
+  // permanent Pad.remove() path as before.
+  await recycleBin.recyclePad(padID, {pad});
+};
+
+/**
+ * listRecycleBin([pattern], [offset], [limit]) lists pads in the recycle bin.
+ *
+ * Returns `{total, results}` with metadata only; snapshots are never sent.
+ */
+exports.listRecycleBin = async (pattern?: string, offset?: number, limit?: number) => {
+  return await recycleBin.listRecycleItems({pattern, offset, limit});
+};
+
+/**
+ * restorePad(padID) restores a recycled pad with its stored content/history.
+ */
+exports.restorePad = async (padID: string) => {
+  return await recycleBin.restorePad(padID);
+};
+
+/**
+ * purgeRecyclePad(padID) permanently deletes one recycle-bin snapshot.
+ */
+exports.purgeRecyclePad = async (padID: string) => {
+  return await recycleBin.purgeRecycleItem(padID);
+};
+
+/**
+ * emptyRecycleBin() permanently deletes every recycled pad.
+ */
+exports.emptyRecycleBin = async () => {
+  return await recycleBin.emptyRecycleBin();
 };
 
 /**

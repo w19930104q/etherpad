@@ -55,6 +55,10 @@ version['1'] = {
   getRevisionsCount: ['padID'],
   getLastEdited: ['padID'],
   deletePad: ['padID', 'deletionToken'],
+  listRecycleBin: ['pattern', 'offset', 'limit'],
+  restorePad: ['padID'],
+  purgeRecyclePad: ['padID'],
+  emptyRecycleBin: [],
   getReadOnlyID: ['padID'],
   setPublicStatus: ['padID', 'publicStatus'],
   getPublicStatus: ['padID'],
@@ -149,8 +153,16 @@ version['1.3.1'] = {
   anonymizeAuthor: ['authorID'],
 };
 
+version['1.3.2'] = {
+  ...version['1.3.1'],
+  listRecycleBin: ['pattern', 'offset', 'limit'],
+  restorePad: ['padID'],
+  purgeRecyclePad: ['padID'],
+  emptyRecycleBin: [],
+};
+
 // set the latest available API version here
-exports.latestApiVersion = '1.3.1';
+exports.latestApiVersion = '1.3.2';
 
 // exports the versions so it can be used by the new Swagger endpoint
 exports.version = version;

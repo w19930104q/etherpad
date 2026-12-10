@@ -288,6 +288,17 @@
   },
 
   /*
+   * Recycle bin for manually deleted pads. Deleted pads keep a complete
+   * snapshot until recycleBin.retentionDays elapses. Set
+   * RECYCLE_BIN_ENABLED=false for immediate permanent deletion.
+   */
+  "recycleBin": {
+    "enabled": "${RECYCLE_BIN_ENABLED:true}",
+    "retentionDays": "${RECYCLE_BIN_RETENTION_DAYS:30}",
+    "sweepIntervalHours": "${RECYCLE_BIN_SWEEP_INTERVAL_HOURS:1}"
+  },
+
+  /*
    * GDPR Art. 17 author erasure REST endpoint (anonymizeAuthor).
    *
    * Disabled by default — enable only when an operator process exists to
