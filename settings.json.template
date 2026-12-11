@@ -1048,6 +1048,34 @@
   },
 
   /*
+   * Full-text search over pad contents. Disabled by default.
+   *
+   * When fullTextEnabled is true, Etherpad keeps an in-memory inverted index
+   * of pad text (rebuilt in the background at startup, updated on every save
+   * and delete) and exposes GET /api/search?q=<text>&offset=0&limit=20,
+   * returning the pads containing the query as an exact, case-insensitive
+   * phrase, together with hit snippets. The endpoint accepts the same
+   * credentials as the HTTP API (API key or admin JWT) or an admin web
+   * session. The index stores no pad text, only term postings.
+   */
+  "search": {
+    // master switch for the full-text search feature
+    "fullTextEnabled": false,
+
+    // characters of context included on each side of a match in a snippet
+    "snippetContext": 40,
+
+    // maximum number of snippets returned per pad
+    "maxSnippetsPerPad": 3,
+
+    // maximum accepted value of the limit query parameter
+    "maxLimit": 100,
+
+    // maximum accepted query length in characters
+    "maxQueryLength": 500
+  },
+
+  /*
    * Toolbar buttons configuration.
    *
    * Uncomment to customize.

@@ -75,6 +75,68 @@ not share it.
 A connection that uses up both is sent `{disconnect: 'rateLimited'}` and has
 to reconnect.
 
+## Full-text search
+
+Etherpad can search the full text of all pads. The feature is disabled by
+default; enable it with:
+
+```json
+"search": {
+  "fullTextEnabled": true,
+  "snippetContext": 40,
+  "maxSnippetsPerPad": 3,
+  "maxLimit": 100,
+  "maxQueryLength": 500
+}
+```
+
+When enabled, Etherpad keeps an in-memory inverted index of pad text. The
+index is rebuilt from the database in the background at startup and updated
+on every save and delete, so freshly saved content is searchable as soon as
+the save returns and deleted pads stop matching immediately. The index
+stores no pad text, only term postings, so its memory use stays small
+relative to the corpus size.
+
+Search endpoint:
+
+```
+GET /api/search?q=<text>&offset=0&limit=20
+```
+
+The endpoint accepts the same credentials as the HTTP API (API key or admin
+JWT), or an authenticated admin web session. The query is matched as an
+exact, case-insensitive phrase. The response lists the matching pads with
+hit snippets (each snippet carries `matchStart`/`matchEnd` offsets for
+highlighting), the total hit count, and index status:
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "total": 2,
+    "totalExact": true,
+    "offset": 0,
+    "limit": 20,
+    "tookMs": 3,
+    "results": [
+      {
+        "padId": "meeting-notes",
+        "snippets": [
+          {"text": "…action items from the quarterly review…", "matchStart": 1, "matchEnd": 12}
+        ]
+      }
+    ],
+    "index": {"building": false, "indexed": 10000, "total": 10000, "documents": 10000}
+  }
+}
+```
+
+While the startup build is still running (`index.building: true`), results
+are partial. For multi-word (phrase) queries with very common words, `total`
+may be reported as an upper bound with `totalExact: false`; the returned
+`results` are always exact matches.
+
 ## Running under a subpath / ingress
 
 Etherpad can be served under a URL-path prefix (for example

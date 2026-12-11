@@ -363,6 +363,13 @@ export type SettingsType = {
   importMaxFileSize: number,
   enableAdminUITests: boolean,
   lowerCasePadIds: boolean,
+  search: {
+    fullTextEnabled: boolean,
+    snippetContext: number,
+    maxSnippetsPerPad: number,
+    maxLimit: number,
+    maxQueryLength: number,
+  },
   randomVersionString: string,
   gitVersion: string
   updates: {
@@ -973,6 +980,32 @@ const settings: SettingsType = {
  * e.g. /p/EtHeRpAd to /p/etherpad
  */
   lowerCasePadIds: false,
+  /*
+ * Full-text search over pad contents, disabled by default.
+ *
+ * When fullTextEnabled is true, Etherpad keeps an in-memory inverted index
+ * of pad text (rebuilt from the database in the background at startup and
+ * kept in sync on every save/delete) and exposes
+ * GET /api/search?q=<text>&offset=0&limit=20, returning the pads that
+ * contain the query as an exact (case-insensitive) phrase, with hit
+ * snippets. The endpoint accepts the same credentials as the HTTP API
+ * (API key or admin JWT) plus an authenticated admin web session.
+ *
+ * The index holds no pad text, only term -> pad postings, so its memory
+ * use stays small relative to the corpus size.
+ */
+  search: {
+    // master switch for the full-text search feature
+    fullTextEnabled: false,
+    // characters of context included on each side of a match in a snippet
+    snippetContext: 40,
+    // maximum number of snippets returned per pad
+    maxSnippetsPerPad: 3,
+    // maximum accepted value of the limit query parameter
+    maxLimit: 100,
+    // maximum accepted query length in characters
+    maxQueryLength: 500,
+  },
   randomVersionString: '2123',
   getPublicSettings: () => {
     return {
