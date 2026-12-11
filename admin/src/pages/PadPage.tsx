@@ -5,13 +5,13 @@ import {PadFilter, PadSearchQuery, PadSearchResult} from "../utils/PadSearch.ts"
 import {useDebounce} from "../utils/useDebounce.ts";
 import * as Dialog from "@radix-ui/react-dialog";
 import {VisuallyHidden} from "@radix-ui/react-visually-hidden";
-import {ChevronLeft, ChevronRight, Eye, Trash2, FileStack, PlusIcon, Search, X, RefreshCw, History} from "lucide-react";
+import {ChevronLeft, ChevronRight, Eye, Trash2, FileStack, PlusIcon, Search, X, RefreshCw, History, Download, RotateCcw, Archive} from "lucide-react";
 import {useForm} from "react-hook-form";
 import type {TFunction} from "i18next";
 
 type PadCreateProps = { padName: string }
 
-const PAD_FILTER_IDS: PadFilter[] = ['all', 'active', 'recent', 'empty', 'stale']
+const PAD_FILTER_IDS: PadFilter[] = ['all', 'active', 'recent', 'empty', 'stale', 'trash']
 
 function relativeTime(t: TFunction, ts: number): string {
   const d = (Date.now() - ts) / 1000
@@ -54,8 +54,10 @@ function sanitizeLocale(lng?: string): string {
 
 export const PadPage = () => {
   const settingsSocket = useStore(state => state.settingsSocket)
+  const bulkManagementEnabled = useStore(state => state.adminBulkPadsEnabled)
   const [searchParams, setSearchParams] = useState<PadSearchQuery>({
     offset: 0, limit: 12, pattern: '', sortBy: 'lastEdited', ascending: false, filter: 'all',
+    createdAfter: '', createdBefore: '', editedAfter: '', editedBefore: '', authorId: '',
   })
   const {t, i18n} = useTranslation()
   const locale = sanitizeLocale(i18n.resolvedLanguage ?? i18n.language)
@@ -70,7 +72,12 @@ export const PadPage = () => {
   const filter: PadFilter = searchParams.filter ?? 'all'
   const setFilter = (f: PadFilter) => {
     setCurrentPage(0)
-    setSearchParams((sp) => ({...sp, filter: f, offset: 0}))
+    setSearchParams((sp) => f === 'trash'
+      ? {
+        ...sp, filter: f, offset: 0, includeTrashed: true,
+        createdAfter: '', createdBefore: '', editedAfter: '', editedBefore: '', authorId: '',
+      }
+      : {...sp, filter: f, offset: 0, includeTrashed: false})
   }
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const pads = useStore(state => state.pads)
@@ -79,6 +86,9 @@ export const PadPage = () => {
   const [errorText, setErrorText] = useState<string | null>(null)
   const [padToDelete, setPadToDelete] = useState('')
   const [createPadDialogOpen, setCreatePadDialogOpen] = useState(false)
+  const [isBulkRunning, setIsBulkRunning] = useState(false)
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const {register, handleSubmit} = useForm<PadCreateProps>()
 
   const pages = useMemo(
@@ -157,36 +167,210 @@ export const PadPage = () => {
     }
     settingsSocket.on('results:cleanupPadRevisions', onCleanupPadRevisions)
 
+    const onArchivePad = (data: {padId: string, error?: string}) => {
+      if (data.error) {
+        useStore.getState().setToastState({
+          open: true, success: false, title: data.error,
+        });
+        return;
+      }
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(data.padId);
+        return next;
+      });
+      settingsSocket.emit('padLoad', searchParams);
+    };
+    settingsSocket.on('results:archivePad', onArchivePad)
+
+    const onBulkArchive = (data: {succeeded?: string[], failed?: Array<{error: string}>}) => {
+      setIsBulkRunning(false)
+      const failedCount = data.failed?.length ?? 0
+      useStore.getState().setToastState({
+        open: true,
+        success: failedCount === 0,
+        title: failedCount === 0
+          ? t('admin_pads.bulk.archive_success', {count: data.succeeded?.length ?? 0})
+          : t('admin_pads.bulk.partial_failure', {count: failedCount}),
+      })
+      if ((data.succeeded?.length ?? 0) > 0) {
+        setSelected(new Set())
+        settingsSocket.emit('padLoad', searchParams)
+      }
+    }
+    settingsSocket.on('results:bulkArchivePads', onBulkArchive)
+
+    const onBulkRestore = (data: {succeeded?: string[], failed?: Array<{error: string}>}) => {
+      setIsBulkRunning(false)
+      const failedCount = data.failed?.length ?? 0
+      useStore.getState().setToastState({
+        open: true,
+        success: failedCount === 0,
+        title: failedCount === 0
+          ? t('admin_pads.bulk.restore_success', {count: data.succeeded?.length ?? 0})
+          : t('admin_pads.bulk.partial_failure', {count: failedCount}),
+      })
+      if ((data.succeeded?.length ?? 0) > 0) {
+        setSelected(new Set())
+        settingsSocket.emit('padLoad', searchParams)
+      }
+    }
+    settingsSocket.on('results:bulkRestorePads', onBulkRestore)
+
+    const onBulkDelete = (data: {succeeded?: string[], failed?: Array<{error: string}>}) => {
+      setIsBulkRunning(false)
+      const failedCount = data.failed?.length ?? 0
+      useStore.getState().setToastState({
+        open: true,
+        success: failedCount === 0,
+        title: failedCount === 0
+          ? t('admin_pads.bulk.delete_success', {count: data.succeeded?.length ?? 0})
+          : t('admin_pads.bulk.partial_failure', {count: failedCount}),
+      })
+      if ((data.succeeded?.length ?? 0) > 0) {
+        setSelected(new Set())
+        settingsSocket.emit('padLoad', searchParams)
+      }
+    }
+    settingsSocket.on('results:bulkDeletePads', onBulkDelete)
+
     return () => {
       settingsSocket.off('results:padLoad', onPadLoad)
       settingsSocket.off('results:deletePad', onDeletePad)
       settingsSocket.off('results:createPad', onCreatePad)
       settingsSocket.off('results:cleanupPadRevisions', onCleanupPadRevisions)
+      settingsSocket.off('results:archivePad', onArchivePad)
+      settingsSocket.off('results:bulkArchivePads', onBulkArchive)
+      settingsSocket.off('results:bulkRestorePads', onBulkRestore)
+      settingsSocket.off('results:bulkDeletePads', onBulkDelete)
     }
     // The handlers read `pads` via useStore.getState(), so they don't need to
     // rebind when it changes. onCreatePad does close over `searchParams`,
     // so rebind when that changes or a post-create reload uses a stale query.
   }, [settingsSocket, searchParams])
 
-  const deletePad  = (id: string) => settingsSocket?.emit('deletePad', id)
+  const deletePad = (id: string) => settingsSocket?.emit('deletePad', id)
   const cleanupPad = (id: string) => settingsSocket?.emit('cleanupPadRevisions', id)
   const onPadCreate = (data: PadCreateProps) => settingsSocket?.emit('createPad', {padName: data.padName})
+  const selectedIds = [...selected]
+  const bulkArchive = () => {
+    if (!settingsSocket || selectedIds.length === 0) return
+    setArchiveDialogOpen(false)
+    setIsBulkRunning(true)
+    settingsSocket.emit('bulkArchivePads', selectedIds)
+  }
+  const requestBulkArchive = () => setArchiveDialogOpen(true)
+  const bulkRestore = () => {
+    if (!settingsSocket || selectedIds.length === 0) return
+    setIsBulkRunning(true)
+    settingsSocket.emit('bulkRestorePads', selectedIds)
+  }
+  const bulkDelete = () => {
+    if (!settingsSocket || selectedIds.length === 0) return
+    setPadToDelete('')
+    setDeleteDialogOpen(false)
+    setIsBulkRunning(true)
+    settingsSocket.emit('bulkDeletePads', selectedIds)
+  }
+  const requestBulkDelete = () => setDeleteDialogOpen(true)
+  const requestSinglePermanentDelete = (padId: string) => {
+    setPadToDelete(padId)
+    setDeleteDialogOpen(true)
+  }
+  const bulkExport = async () => {
+    if (selectedIds.length === 0) return
+    setIsBulkRunning(true)
+    try {
+      const response = await fetch('/admin/pads/export', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin',
+        body: JSON.stringify({padIds: selectedIds}),
+      })
+      if (!response.ok) throw new Error(await response.text())
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `etherpad-export-${new Date().toISOString().slice(0, 10)}.zip`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      useStore.getState().setToastState({
+        open: true,
+        success: false,
+        title: t('admin_pads.bulk.export_failed'),
+      })
+    } finally {
+      setIsBulkRunning(false)
+    }
+  }
+  const updateDateFilter = (field: keyof PadSearchQuery, value: string) => {
+    setCurrentPage(0)
+    setSearchParams((sp) => ({...sp, [field]: value, offset: 0}))
+  }
 
   return (
     <div className="pm-page">
 
       {/* ── Dialogs ── */}
-      <Dialog.Root open={deleteDialog}>
+      {!bulkManagementEnabled && (
+        <Dialog.Root open={deleteDialog}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="dialog-confirm-overlay"/>
+            <Dialog.Content className="dialog-confirm-content">
+              <VisuallyHidden asChild><Dialog.Title>{t('admin_pads.delete_pad_dialog_title')}</Dialog.Title></VisuallyHidden>
+              <Dialog.Description asChild>
+                <div>{t('ep_admin_pads:ep_adminpads2_confirm', {padID: padToDelete})}</div>
+              </Dialog.Description>
+              <div className="settings-button-bar">
+                <button onClick={() => setDeleteDialog(false)}><Trans i18nKey="admin_pads.cancel"/></button>
+                <button onClick={() => { deletePad(padToDelete); setDeleteDialog(false) }}>{t('admin_pads.confirm_button')}</button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
+
+      <Dialog.Root open={archiveDialogOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-confirm-overlay"/>
           <Dialog.Content className="dialog-confirm-content">
-            <VisuallyHidden asChild><Dialog.Title>{t('admin_pads.delete_pad_dialog_title')}</Dialog.Title></VisuallyHidden>
+            <VisuallyHidden asChild><Dialog.Title>{t('admin_pads.archive_dialog_title')}</Dialog.Title></VisuallyHidden>
             <Dialog.Description asChild>
-              <div>{t('ep_admin_pads:ep_adminpads2_confirm', {padID: padToDelete})}</div>
+              <div>{t('admin_pads.archive_dialog_description', {count: selected.size})}</div>
             </Dialog.Description>
             <div className="settings-button-bar">
-              <button onClick={() => setDeleteDialog(false)}><Trans i18nKey="admin_pads.cancel"/></button>
-              <button onClick={() => { deletePad(padToDelete); setDeleteDialog(false) }}>{t('admin_pads.confirm_button')}</button>
+              <button onClick={() => setArchiveDialogOpen(false)}>
+                <Trans i18nKey="admin_pads.cancel"/>
+              </button>
+              <button onClick={bulkArchive} disabled={isBulkRunning}>
+                <Trans i18nKey="admin_pads.bulk.archive"/>
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={deleteDialogOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-confirm-overlay"/>
+          <Dialog.Content className="dialog-confirm-content">
+            <VisuallyHidden asChild><Dialog.Title>{t('admin_pads.delete_dialog_title')}</Dialog.Title></VisuallyHidden>
+            <Dialog.Description asChild>
+              <div>{padToDelete
+                ? t('admin_pads.delete_single_dialog_description', {padID: padToDelete})
+                : t('admin_pads.delete_dialog_description', {count: selected.size})}</div>
+            </Dialog.Description>
+            <div className="settings-button-bar">
+              <button onClick={() => { setDeleteDialogOpen(false); setPadToDelete('') }}>
+                <Trans i18nKey="admin_pads.cancel"/>
+              </button>
+              <button onClick={() => padToDelete
+                ? settingsSocket?.emit('bulkDeletePads', [padToDelete])
+                : bulkDelete()} disabled={isBulkRunning}>
+                <Trans i18nKey="admin_pads.bulk.delete_permanently"/>
+              </button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -303,6 +487,7 @@ export const PadPage = () => {
               }))}
             >
               <option value="lastEdited">{t('ep_admin_pads:ep_adminpads2_last-edited')}</option>
+              <option value="createdAt">{t('admin_pads.sort.created_at')}</option>
               <option value="padName">{t('admin_pads.sort.name')}</option>
               <option value="userCount">{t('admin_pads.sort.user_count')}</option>
               <option value="revisionNumber">{t('admin_pads.sort.revision_number')}</option>
@@ -334,23 +519,68 @@ export const PadPage = () => {
           ))}
         </div>
 
+        {bulkManagementEnabled && filter !== 'trash' && (
+          <div className="pm-advanced-filters" aria-label={t('admin_pads.filters.advanced')}>
+            <label>
+              <span><Trans i18nKey="admin_pads.filters.created_after"/></span>
+              <input type="datetime-local" value={searchParams.createdAfter ?? ''}
+                     onChange={(e) => updateDateFilter('createdAfter', e.target.value)}/>
+            </label>
+            <label>
+              <span><Trans i18nKey="admin_pads.filters.created_before"/></span>
+              <input type="datetime-local" value={searchParams.createdBefore ?? ''}
+                     onChange={(e) => updateDateFilter('createdBefore', e.target.value)}/>
+            </label>
+            <label>
+              <span><Trans i18nKey="admin_pads.filters.edited_after"/></span>
+              <input type="datetime-local" value={searchParams.editedAfter ?? ''}
+                     onChange={(e) => updateDateFilter('editedAfter', e.target.value)}/>
+            </label>
+            <label>
+              <span><Trans i18nKey="admin_pads.filters.edited_before"/></span>
+              <input type="datetime-local" value={searchParams.editedBefore ?? ''}
+                     onChange={(e) => updateDateFilter('editedBefore', e.target.value)}/>
+            </label>
+            <label className="pm-author-filter">
+              <span><Trans i18nKey="admin_pads.filters.author"/></span>
+              <input value={searchParams.authorId ?? ''}
+                     onChange={(e) => updateDateFilter('authorId', e.target.value)}
+                     placeholder={t('admin_pads.filters_author_placeholder')}/>
+            </label>
+          </div>
+        )}
+
         {/* Bulk bar */}
-        {selected.size > 0 && (
+        {bulkManagementEnabled && selected.size > 0 && (
           <div className="pm-bulk">
             <span className="pm-bulk-count">{t('admin_pads.selected_count', {count: selected.size})}</span>
             <div className="pm-spacer"/>
-            <button className="pm-btn pm-btn-ghost" onClick={() => {
-              selected.forEach(name => cleanupPad(name))
-              setSelected(new Set())
-            }}>
-              <History size={14}/> <Trans i18nKey="admin_pads.bulk.cleanup_history"/>
-            </button>
-            <button className="pm-btn pm-btn-danger" onClick={() => {
-              selected.forEach(name => deletePad(name))
-              setSelected(new Set())
-            }}>
-              <Trash2 size={14}/> <Trans i18nKey="admin_pads.bulk.delete"/>
-            </button>
+            {filter === 'trash' ? (
+              <>
+                <button className="pm-btn pm-btn-ghost" disabled={isBulkRunning} onClick={bulkRestore}>
+                  <RotateCcw size={14}/> <Trans i18nKey="admin_pads.bulk.restore"/>
+                </button>
+                <button className="pm-btn pm-btn-danger" disabled={isBulkRunning} onClick={requestBulkDelete}>
+                  <Trash2 size={14}/> <Trans i18nKey="admin_pads.bulk.delete_permanently"/>
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="pm-btn pm-btn-ghost" disabled={isBulkRunning}
+                        onClick={() => {
+                          selected.forEach(name => cleanupPad(name))
+                          setSelected(new Set())
+                        }}>
+                  <History size={14}/> <Trans i18nKey="admin_pads.bulk.cleanup_history"/>
+                </button>
+                <button className="pm-btn pm-btn-ghost" disabled={isBulkRunning} onClick={bulkExport}>
+                  <Download size={14}/> <Trans i18nKey="admin_pads.bulk.export"/>
+                </button>
+                <button className="pm-btn pm-btn-danger" disabled={isBulkRunning} onClick={requestBulkArchive}>
+                  <Archive size={14}/> <Trans i18nKey="admin_pads.bulk.archive"/>
+                </button>
+              </>
+            )}
             <button className="pm-btn pm-btn-icon" onClick={() => setSelected(new Set())} title={t('admin_pads.bulk.clear_selection')}>
               <X size={14}/>
             </button>
@@ -368,6 +598,7 @@ export const PadPage = () => {
                     </label>
                   </th>
                   <th><Trans i18nKey="admin_pads.col.pad"/></th>
+                  <th style={{width: 190}}><Trans i18nKey="admin_pads.col.created"/></th>
                   <th style={{width: 100, textAlign: 'center'}}><Trans i18nKey="admin_pads.col.users"/></th>
                   <th style={{width: 110, textAlign: 'right'}}><Trans i18nKey="admin_pads.col.revisions"/></th>
                   <th style={{width: 210}}><Trans i18nKey="ep_admin_pads:ep_adminpads2_last-edited"/></th>
@@ -400,6 +631,16 @@ export const PadPage = () => {
                           </div>
                         </div>
                       </td>
+                      <td>
+                        {filter === 'trash' ? (
+                          <div className="pm-time">
+                            <span className="pm-time-rel"><Trans i18nKey="admin_pads.trashed"/></span>
+                            <span className="pm-time-abs">{fmtDate(locale, pad.trashedAt ?? 0)}</span>
+                          </div>
+                        ) : (
+                          <span className="pm-time-abs">{fmtDate(locale, pad.createdAt)}</span>
+                        )}
+                      </td>
                       <td style={{textAlign: 'center'}}>
                         {pad.userCount > 0 ? (
                           <span className="pm-users-pill"><span className="pm-users-dot"/> {pad.userCount}</span>
@@ -416,26 +657,57 @@ export const PadPage = () => {
                       </td>
                       <td className="pm-cell-action">
                         <div className="pm-row-actions">
-                          <button
-                            className="pm-btn-icon"
-                            title={t('ep_admin_pads:ep_adminpads2_cleanup')}
-                            onClick={() => cleanupPad(pad.padName)}
-                          >
-                            <History size={14}/>
-                          </button>
-                          <button
-                            className="pm-btn-icon pm-btn-icon--danger"
-                            title={t('ep_admin_pads:ep_adminpads2_delete.value')}
-                            onClick={() => { setPadToDelete(pad.padName); setDeleteDialog(true) }}
-                          >
-                            <Trash2 size={14}/>
-                          </button>
-                          <button
-                            className="pm-btn pm-btn-primary pm-btn--sm"
-                            onClick={() => window.open(`../../p/${encodeURIComponent(pad.padName)}`, '_blank', 'noopener,noreferrer')}
-                          >
-                            <Eye size={13}/> <Trans i18nKey="admin_pads.open"/>
-                          </button>
+                          {filter === 'trash' ? (
+                            <>
+                              <button
+                                className="pm-btn pm-btn-ghost pm-btn--sm"
+                                title={t('admin_pads.bulk.restore')}
+                                onClick={() => settingsSocket?.emit('bulkRestorePads', [pad.padName])}
+                              >
+                                <RotateCcw size={13}/> <Trans i18nKey="admin_pads.bulk.restore"/>
+                              </button>
+                              <button
+                                className="pm-btn pm-btn-danger pm-btn--sm"
+                                title={t('admin_pads.bulk.delete_permanently')}
+                                onClick={() => requestSinglePermanentDelete(pad.padName)}
+                              >
+                                <Trash2 size={13}/>
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                className="pm-btn-icon"
+                                title={t('ep_admin_pads:ep_adminpads2_cleanup')}
+                                onClick={() => cleanupPad(pad.padName)}
+                              >
+                                <History size={14}/>
+                              </button>
+                              {bulkManagementEnabled ? (
+                                <button
+                                  className="pm-btn-icon pm-btn-icon--danger"
+                                  title={t('admin_pads.bulk.archive')}
+                                  onClick={() => settingsSocket?.emit('archivePad', pad.padName)}
+                                >
+                                  <Archive size={14}/>
+                                </button>
+                              ) : (
+                                <button
+                                  className="pm-btn-icon pm-btn-icon--danger"
+                                  title={t('ep_admin_pads:ep_adminpads2_delete.value')}
+                                  onClick={() => { setPadToDelete(pad.padName); setDeleteDialog(true) }}
+                                >
+                                  <Trash2 size={14}/>
+                                </button>
+                              )}
+                              <button
+                                className="pm-btn pm-btn-primary pm-btn--sm"
+                                onClick={() => window.open(`../../p/${encodeURIComponent(pad.padName)}`, '_blank', 'noopener,noreferrer')}
+                              >
+                                <Eye size={13}/> <Trans i18nKey="admin_pads.open"/>
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

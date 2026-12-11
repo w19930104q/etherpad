@@ -338,6 +338,11 @@ export type SettingsType = {
   gdprAuthorErasure: {
     enabled: boolean,
   },
+  adminBulkPads: {
+    enabled: boolean,
+    maxExportPads: number,
+    exportConcurrency: number,
+  },
   scrollWhenFocusLineIsOutOfViewport: {
     percentage: {
       editionAboveViewport: number,
@@ -875,6 +880,15 @@ const settings: SettingsType = {
    */
   gdprAuthorErasure: {
     enabled: false,
+  },
+  /*
+   * Admin bulk pad management: metadata filters, recycle-bin archiving and
+   * streamed ZIP export. Disabled until an operator explicitly opts in.
+   */
+  adminBulkPads: {
+    enabled: false,
+    maxExportPads: 1000,
+    exportConcurrency: 4,
   },
   /*
  * By default, when caret is moved out of viewport, it scrolls the minimum

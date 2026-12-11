@@ -1,4 +1,4 @@
-export type PadFilter = 'all' | 'active' | 'recent' | 'empty' | 'stale';
+export type PadFilter = 'all' | 'active' | 'recent' | 'empty' | 'stale' | 'trash';
 
 export type PadSearchQuery = {
   pattern: string;
@@ -7,6 +7,12 @@ export type PadSearchQuery = {
   ascending: boolean;
   sortBy: string;
   filter?: PadFilter;
+  createdAfter?: string;
+  createdBefore?: string;
+  editedAfter?: string;
+  editedBefore?: string;
+  authorId?: string;
+  includeTrashed?: boolean;
 }
 
 
@@ -17,7 +23,10 @@ export type PadSearchResult = {
 
 export type PadType = {
   padName: string;
+  createdAt: number;
   lastEdited: number;
+  authorId: string;
   userCount: number;
   revisionNumber: number;
+  trashedAt?: number;
 }

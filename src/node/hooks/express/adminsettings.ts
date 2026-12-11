@@ -3,6 +3,7 @@
 
 import {PAD_FILTERS, PadFilter, PadQueryResult, PadSearchQuery} from "../../types/PadSearchQuery";
 import log4js from 'log4js';
+import {StreamingZipWriter, bufferToReadable} from '../../utils/StreamingZip';
 
 const fsp = require('fs').promises;
 const hooks = require('../../../static/js/pluginfw/hooks');
@@ -13,6 +14,7 @@ import {redactSettings} from '../../utils/AdminSettingsRedact';
 const padManager = require('../../db/PadManager');
 const db = require('../../db/DB');
 const api = require('../../db/API');
+const padTrashManager = require('../../db/PadTrashManager');
 import {deleteRevisions} from '../../utils/Cleanup';
 
 
@@ -26,6 +28,113 @@ const queryPadLimit = 12;
 // pushing the event loop into back-pressure.
 const PAD_HYDRATE_CONCURRENCY = 16;
 const logger = log4js.getLogger('adminSettings');
+
+const bulkManagementEnabled = () =>
+    !!(settings.adminBulkPads && settings.adminBulkPads.enabled);
+
+const parseTimestamp = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const normalizeTimestampFilter = (value: unknown): number | null => {
+  const timestamp = parseTimestamp(value);
+  return timestamp == null ? null : timestamp;
+};
+
+const sanitizePadIds = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  return value
+      .filter((id): id is string => typeof id === 'string')
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0 && id.length <= 200)
+      .slice(0, 1000);
+};
+
+const safeZipName = (padId: string, usedNames: Set<string>): string => {
+  const base = padId
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+      .replace(/^\.+/, '_')
+      .slice(0, 120) || 'pad';
+  let candidate = `${base}.txt`;
+  let suffix = 1;
+  while (usedNames.has(candidate)) {
+    candidate = `${base}-${suffix++}.txt`;
+  }
+  usedNames.add(candidate);
+  return candidate;
+};
+
+const streamPadExport = async (req: any, res: any) => {
+  if (!req.session?.user?.is_admin) {
+    res.status(403).json({error: 'forbidden'});
+    return;
+  }
+  if (!bulkManagementEnabled()) {
+    res.status(403).json({error: 'disabled'});
+    return;
+  }
+  const maxExportPads = Number.isSafeInteger(settings.adminBulkPads?.maxExportPads) &&
+      (settings.adminBulkPads.maxExportPads as number) > 0
+    ? Math.min(1000, settings.adminBulkPads.maxExportPads as number)
+    : 1000;
+  const configuredConcurrency = Number(settings.adminBulkPads?.exportConcurrency) || 4;
+  const concurrency = Math.max(1, Math.min(8, configuredConcurrency));
+  const ids = sanitizePadIds(req.body?.padIds).slice(0, maxExportPads);
+  if (ids.length === 0) {
+    res.status(400).json({error: 'padIds required'});
+    return;
+  }
+  const existence = await mapWithConcurrency(ids, PAD_HYDRATE_CONCURRENCY,
+      async (padId: string) => await padManager.doesPadExist(padId));
+  const existingIds = ids.filter((_, index) => existence[index]);
+  if (existingIds.length === 0) {
+    res.status(404).json({error: 'no pads found'});
+    return;
+  }
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition',
+      `attachment; filename="etherpad-export-${new Date().toISOString().slice(0, 10)}.zip"`);
+  res.setHeader('Cache-Control', 'no-store');
+
+  const zip = new StreamingZipWriter(res);
+  const usedNames = new Set<string>();
+  let nextPad = 0;
+  const worker = async () => {
+    while (nextPad < existingIds.length) {
+      const padId = existingIds[nextPad++];
+      const pad = await padManager.getPad(padId);
+      await zip.addFile(safeZipName(padId, usedNames), bufferToReadable(pad.text()));
+    }
+  };
+  try {
+    await Promise.all(Array.from({length: Math.min(concurrency, existingIds.length)}, worker));
+    await zip.close();
+  } catch (err) {
+    logger.error(`bulk pad export failed: ${safeErr(err)}`);
+    res.destroy(err as Error);
+  }
+};
+
+const resolveAuthorFilter = async (authorPattern: string): Promise<Set<string> | null> => {
+  const pattern = authorPattern.trim().toLowerCase();
+  if (!pattern) return null;
+  const authorManager = require('../../db/AuthorManager');
+  const authorKeys: string[] = await db.findKeys('globalAuthor:*', null) || [];
+  const matches = new Set<string>();
+  for (const key of authorKeys) {
+    const authorID = key.substring('globalAuthor:'.length);
+    const record = await db.get(key);
+    const name = record && typeof record.name === 'string' ? record.name : '';
+    if (authorID.toLowerCase().includes(pattern) || name.toLowerCase().includes(pattern)) {
+      matches.add(authorID);
+    }
+  }
+  return matches;
+};
 
 // Errors thrown while reading a pad record can embed the raw stored value
 // in their message — e.g. Pad.init's `'pool' in value` TypeError stringifies
@@ -97,6 +206,7 @@ exports.socketio = (hookName: string, {io}: any) => {
       const flags = {
         gdprAuthorErasure: !!(settings.gdprAuthorErasure &&
             settings.gdprAuthorErasure.enabled),
+        adminBulkPads: bulkManagementEnabled(),
         // The admin UI reads the tier from here instead of probing
         // /admin/update/status, which is not registered when the tier is
         // "off" (issue #8573). Sent only to admin sockets.
@@ -180,10 +290,17 @@ exports.socketio = (hookName: string, {io}: any) => {
 
     socket.on('padLoad', async (query: PadSearchQuery) => {
      try {
-      const {padIDs} = await padManager.listAllPads();
-
-      // ── 1. Pattern filter (cheap, by name only) ─────────────────────
-      let candidateNames: string[] = padIDs;
+      const includeTrashed = query.includeTrashed === true || query.filter === 'trash';
+      let candidateNames: string[];
+      const trashByName = new Map<string, any>();
+      if (includeTrashed) {
+        const trash = await padTrashManager.listTrash();
+        trash.forEach((entry: any) => trashByName.set(entry.padId, entry));
+        candidateNames = trash.map((entry: any) => entry.padId);
+      } else {
+        const {padIDs} = await padManager.listAllPads();
+        candidateNames = padIDs;
+      }
       if (query.pattern) {
         candidateNames = candidateNames.filter(
             (padName: string) => padName.includes(query.pattern));
@@ -202,9 +319,16 @@ exports.socketio = (hookName: string, {io}: any) => {
       // / users / lastEdited up front so we can sort and slice against
       // the right universe. The expensive call is `padManager.getPad`;
       // user counts come from an in-memory map.
-      const needsFullScan = filter !== 'all' || query.sortBy !== 'padName';
+      const createdAfter = normalizeTimestampFilter(query.createdAfter);
+      const createdBefore = normalizeTimestampFilter(query.createdBefore);
+      const editedAfter = normalizeTimestampFilter(query.editedAfter);
+      const editedBefore = normalizeTimestampFilter(query.editedBefore);
+      const authorMatches = await resolveAuthorFilter(query.authorId || '');
+      const hasAdvancedFilter = createdAfter != null || createdBefore != null ||
+          editedAfter != null || editedBefore != null || authorMatches != null;
+      const needsFullScan = filter !== 'all' || query.sortBy !== 'padName' || hasAdvancedFilter;
 
-      const loadMeta = async (padName: string): Promise<PadQueryResult> => {
+      const loadActiveMeta = async (padName: string): Promise<PadQueryResult> => {
         // A single unreadable record must not take out the whole listing.
         // `findKeys('pad:*', '*:*:*')` returns every key under the `pad:`
         // prefix, including legacy/foreign or migration-corrupted records
@@ -216,17 +340,52 @@ exports.socketio = (hookName: string, {io}: any) => {
         // pad with zeroed metadata lets an admin see and delete it instead.
         try {
           const pad = await padManager.getPad(padName);
+          const head = pad.getHeadRevisionNumber();
+          const createdAt = head >= 0 ? Number(await pad.getRevisionDate(0)) : 0;
+          const lastEdited = head >= 0 ? Number(await pad.getRevisionDate(head)) : 0;
+          const authorId = head >= 0 ? await pad.getRevisionAuthor(0) : '';
+          const authorIds = new Set<string>(pad.getAllAuthors());
+          if (authorId) authorIds.add(authorId);
           return {
             padName,
-            lastEdited: await pad.getLastEdit(),
+            createdAt,
+            lastEdited,
+            authorId,
+            authorIds: [...authorIds],
             userCount: api.padUsersCount(padName).padUsersCount,
-            revisionNumber: pad.getHeadRevisionNumber(),
+            revisionNumber: head,
           };
         } catch (err) {
           logger.warn(`padLoad: skipping unreadable pad "${padName}": ${safeErr(err)}`);
-          return {padName, lastEdited: 0 as any, userCount: 0, revisionNumber: 0};
+          return {
+            padName, createdAt: 0, lastEdited: 0, authorId: '',
+            userCount: 0, revisionNumber: 0,
+          };
         }
       };
+
+      const loadTrashMeta = async (padName: string): Promise<PadQueryResult> => {
+        const trash = trashByName.get(padName);
+        const mainRecord = trash ? await db.get(`${trash.keyPrefix}:pad`) : null;
+        const head = typeof mainRecord?.head === 'number' ? mainRecord.head : -1;
+        const rev0 = head >= 0 ? await db.get(`${trash.keyPrefix}:revs:0`) : null;
+        const headRev = head >= 0 ? await db.get(`${trash.keyPrefix}:revs:${head}`) : null;
+        const authorIds = Object.values(mainRecord?.pool?.numToAttrib || {})
+            .filter((attrib: unknown) => Array.isArray(attrib) && attrib[0] === 'author' && attrib[1])
+            .map((attrib: unknown) => (attrib as [string, string])[1]);
+        return {
+          padName,
+          createdAt: rev0?.meta?.timestamp ?? 0,
+          lastEdited: headRev?.meta?.timestamp ?? 0,
+          authorId: rev0?.meta?.author ?? '',
+          userCount: 0,
+          revisionNumber: Math.max(head, 0),
+          authorIds,
+          trashedAt: trash?.trashedAt ?? Date.now(),
+        };
+      };
+
+      const loadMeta = includeTrashed ? loadTrashMeta : loadActiveMeta;
 
       // Lazily lifted so we don't load every pad twice on the fast path.
       let hydrated: PadQueryResult[] | null = null;
@@ -247,6 +406,12 @@ exports.socketio = (hookName: string, {io}: any) => {
       const isRecent = (lastEdited: number) => now - lastEdited < 86_400_000 * 7;
       const isStale  = (lastEdited: number) => now - lastEdited > 86_400_000 * 365;
       const matchesFilter = (m: PadQueryResult) => {
+        if (createdAfter != null && m.createdAt < createdAfter) return false;
+        if (createdBefore != null && m.createdAt > createdBefore) return false;
+        if (editedAfter != null && Number(m.lastEdited) < editedAfter) return false;
+        if (editedBefore != null && Number(m.lastEdited) > editedBefore) return false;
+        if (authorMatches && !authorMatches.has(m.authorId) &&
+            !m.authorIds?.some((id) => authorMatches.has(id))) return false;
         switch (filter) {
           case 'active': return m.userCount > 0;
           case 'recent': return isRecent(Number(m.lastEdited));
@@ -291,7 +456,8 @@ exports.socketio = (hookName: string, {io}: any) => {
             case 'padName':        return cmpStr(a.padName, b.padName);
             case 'revisionNumber': return cmpNum(a.revisionNumber, b.revisionNumber);
             case 'userCount':      return cmpNum(a.userCount, b.userCount);
-            case 'lastEdited':     return cmpStr(String(a.lastEdited), String(b.lastEdited));
+            case 'lastEdited':     return cmpNum(a.lastEdited, b.lastEdited);
+            case 'createdAt':      return cmpNum(a.createdAt, b.createdAt);
             default:               return 0;
           }
         });
@@ -313,6 +479,66 @@ exports.socketio = (hookName: string, {io}: any) => {
           {total: 0, results: [], error: safeErr(err)});
      }
     })
+
+    const runBulkPadAction = async (
+        socket: any,
+        event: string,
+        ids: string[],
+        action: (padId: string) => Promise<unknown>,
+    ) => {
+      if (!bulkManagementEnabled()) {
+        socket.emit(`results:${event}`, {
+          requested: ids.length, succeeded: [],
+          failed: ids.map((padId) => ({padId, error: 'disabled'})),
+          error: 'disabled',
+        });
+        return;
+      }
+      const succeeded: string[] = [];
+      const failed: Array<{padId: string, error: string}> = [];
+      await mapWithConcurrency(ids, 8, async (padId) => {
+        try {
+          await action(padId);
+          succeeded.push(padId);
+        } catch (err) {
+          logger.warn(`${event} failed for "${padId}": ${safeErr(err)}`);
+          failed.push({padId, error: safeErr(err)});
+        }
+      });
+      socket.emit(`results:${event}`, {requested: ids.length, succeeded, failed});
+    };
+
+    socket.on('archivePad', async (padId: string) => {
+      try {
+        if (!bulkManagementEnabled()) {
+          socket.emit('results:archivePad', {padId, error: 'disabled'});
+          return;
+        }
+        await padTrashManager.movePadToTrash(padId);
+        socket.emit('results:archivePad', {padId});
+      } catch (err) {
+        logger.error(`archivePad failed for "${padId}": ${safeErr(err)}`);
+        socket.emit('results:archivePad', {padId, error: safeErr(err)});
+      }
+    });
+
+    socket.on('bulkArchivePads', async (payload: unknown) => {
+      const ids = sanitizePadIds(payload);
+      await runBulkPadAction(socket, 'bulkArchivePads', ids,
+          (padId) => padTrashManager.movePadToTrash(padId));
+    });
+
+    socket.on('bulkRestorePads', async (payload: unknown) => {
+      const ids = sanitizePadIds(payload);
+      await runBulkPadAction(socket, 'bulkRestorePads', ids,
+          (padId) => padTrashManager.restorePad(padId));
+    });
+
+    socket.on('bulkDeletePads', async (payload: unknown) => {
+      const ids = sanitizePadIds(payload);
+      await runBulkPadAction(socket, 'bulkDeletePads', ids,
+          (padId) => padTrashManager.deletePermanently(padId));
+    });
 
 
     socket.on('deletePad', async (padId: string) => {
@@ -503,6 +729,16 @@ exports.socketio = (hookName: string, {io}: any) => {
       await plugins.update();
       await hooks.aCallAll('loadSettings', {settings});
       await hooks.aCallAll('restartServer');
+    });
+  });
+};
+
+exports.expressCreateServer = (_hookName: string, {app}: any) => {
+  app.post('/admin/pads/export', (req: any, res: any) => {
+    streamPadExport(req, res).catch((err) => {
+      logger.error(`bulk pad export failed: ${safeErr(err)}`);
+      if (!res.headersSent) res.status(500).json({error: 'export failed'});
+      else res.destroy(err);
     });
   });
 };

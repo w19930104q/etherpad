@@ -146,6 +146,44 @@ export const generateAdminDefinition = (): any => ({
         },
       },
     },
+    '/admin/pads/export': {
+      post: {
+        operationId: 'exportPads',
+        summary: 'Export selected pads as a streamed ZIP archive',
+        description:
+          'Admin-only bulk export. Requires adminBulkPads.enabled. The response streams ' +
+          'one UTF-8 text file per pad and is capped at maxExportPads (1000 by default).',
+        security: [{sessionCookie: []}],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['padIds'],
+                properties: {
+                  padIds: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: 1000,
+                    items: {type: 'string'},
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'ZIP archive containing one text file for each selected pad.',
+            content: {'application/zip': {schema: {type: 'string', format: 'binary'}}},
+          },
+          '400': {description: 'No pad IDs were supplied.'},
+          '403': {description: 'The caller is not an admin or the feature is disabled.'},
+          '404': {description: 'None of the supplied pads exist.'},
+        },
+      },
+    },
   },
   components: {
     schemas: {

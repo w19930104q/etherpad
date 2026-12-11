@@ -145,6 +145,7 @@
     {
       "name": "adminsettings",
       "hooks": {
+        "expressCreateServer": "ep_etherpad-lite/node/hooks/express/adminsettings",
         "socketio": "ep_etherpad-lite/node/hooks/express/adminsettings"
       }
     },

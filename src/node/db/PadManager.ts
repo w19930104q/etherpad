@@ -225,6 +225,13 @@ exports.removePad = async (padId: string) => {
   await p;
 };
 
+// Removes only the all-pads index/cache entry. Used by the recycle bin when
+// the pad record is moved rather than deleted.
+exports.removePadFromList = (padId: string) => {
+  exports.unloadPad(padId);
+  padList.removePad(padId);
+};
+
 // removes a pad from the cache
 exports.unloadPad = (padId: string) => {
   globalPads.remove(padId);

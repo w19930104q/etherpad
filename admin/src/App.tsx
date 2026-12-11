@@ -78,6 +78,7 @@ export const App = () => {
       if (settings && typeof settings.flags === 'object' && settings.flags) {
         useStore.getState().setGdprAuthorErasureEnabled(
             !!settings.flags.gdprAuthorErasure);
+        useStore.getState().setAdminBulkPadsEnabled(!!settings.flags.adminBulkPads);
         if (typeof settings.flags.updatesTier === 'string') {
           useStore.getState().setUpdatesTier(settings.flags.updatesTier);
         }

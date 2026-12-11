@@ -346,6 +346,19 @@
   },
 
   /*
+   * Admin bulk pad management. When enabled, administrators can filter pads
+   * by creation time, last edit time and author, move many pads to the
+   * recycle bin, restore them, and export up to maxExportPads as a streamed
+   * ZIP. The exporter bounds concurrent reads and never buffers the full
+   * archive in memory.
+   */
+  "adminBulkPads": {
+    "enabled": false,
+    "maxExportPads": 1000,
+    "exportConcurrency": 4
+  },
+
+  /*
    * Node native SSL support
    *
    * This is disabled by default.

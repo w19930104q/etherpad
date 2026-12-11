@@ -92,6 +92,8 @@ type StoreState = {
   setAuthors: (authors: AuthorSearchResult)=>void,
   gdprAuthorErasureEnabled: boolean,
   setGdprAuthorErasureEnabled: (enabled: boolean)=>void,
+  adminBulkPadsEnabled: boolean,
+  setAdminBulkPadsEnabled: (enabled: boolean)=>void,
   // updates.tier as reported by the /settings socket. null until the first
   // `settings` payload arrives; the update UI waits for it so it never
   // requests /admin/update/status when the tier is "off".
@@ -130,6 +132,8 @@ export const useStore = create<StoreState>()((set) => ({
   setAuthors: (authors)=>set({authors}),
   gdprAuthorErasureEnabled: false,
   setGdprAuthorErasureEnabled: (gdprAuthorErasureEnabled)=>set({gdprAuthorErasureEnabled}),
+  adminBulkPadsEnabled: false,
+  setAdminBulkPadsEnabled: (adminBulkPadsEnabled)=>set({adminBulkPadsEnabled}),
   updatesTier: null,
   setUpdatesTier: (updatesTier) => set({updatesTier}),
 }));
